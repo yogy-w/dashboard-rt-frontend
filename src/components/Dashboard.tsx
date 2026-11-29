@@ -5,7 +5,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   Legend, PieChart, Pie, Cell, LabelList
 } from 'recharts';
-import { Wallet, Utensils, TrendingUp, TrendingDown, RefreshCw } from 'lucide-react';
+import { Wallet, Utensils, TrendingUp, TrendingDown, RefreshCw, Scale, Copy, Check, Share2, X, MessageCircle } from 'lucide-react';
 import { getKas, getJimpitan } from '../lib/api';
 
 type Row = {
@@ -20,30 +20,6 @@ type Row = {
 
 const COLORS = { income:'#16a34a', expense:'#ef4444', balance:'#2563eb', jimpitan:'#f59e0b' };
 const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-
-const monthAliases: Record<string, string> = {
-  januari: 'Januari',
-  january: 'Januari',
-  februari: 'Februari',
-  february: 'Februari',
-  maret: 'Maret',
-  march: 'Maret',
-  april: 'April',
-  mei: 'Mei',
-  may: 'Mei',
-  juni: 'Juni',
-  june: 'Juni',
-  juli: 'Juli',
-  july: 'Juli',
-  agustus: 'Agustus',
-  august: 'Agustus',
-  september: 'September',
-  oktober: 'Oktober',
-  october: 'Oktober',
-  november: 'November',
-  desember: 'Desember',
-  december: 'Desember',
-};
 
 const money = (n:number) => new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Math.round(n||0));
 
@@ -108,6 +84,19 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
   const [error,setError] = useState('');
   const [page,setPage] = useState(1);
   const [pageSize,setPageSize] = useState(10);
+  const [reportCopied,setReportCopied] = useState(false);
+  const [isAdmin,setIsAdmin] = useState(false);
+  const [reportOpen,setReportOpen] = useState(false);
+
+  useEffect(()=>{
+    if(kind!=='kas') return;
+    let alive=true;
+    fetch('/api/pemasukan-auth/status',{cache:'no-store'})
+      .then(r=>r.ok?r.json():{authenticated:false})
+      .then(data=>{if(alive)setIsAdmin(Boolean(data.authenticated));})
+      .catch(()=>{if(alive)setIsAdmin(false);});
+    return ()=>{alive=false;};
+  },[kind]);
 
   async function load() {
     setLoading(true); setError('');
@@ -122,25 +111,21 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
 
   useEffect(()=>{ load(); },[kind]);
 
-  const years = useMemo(()=>[...new Set(rows.map(r=>r.tahun).filter(Boolean))].sort((a,b)=>b-a),[rows]);
+  const years = useMemo(()=>[...new Set(rows.map(r=>r.tahun).filter(Boolean))].sort((a,b)=>Number(b)-Number(a)),[rows]);
 
   const filtered = useMemo(()=>rows.filter(r=>{
     if(mode==='all') return true;
-    if(mode==='month') {
-        const normalizedMonth = monthAliases[r.bulan.toLowerCase()] || r.bulan;
-        return r.tahun === year && normalizedMonth === month;
-      }
+    if(mode==='month') return r.tahun===year && r.bulan.toLowerCase()===month.toLowerCase();
     if(!rangeStart || !rangeEnd) return false;
     if(kind==='jimpitan'){
       const d=excelDate(r.tanggal);
       if(!d) return false;
-      return d>=new Date(rangeStart+'-01T00:00:00') && d<=new Date(rangeEnd+'-01T23:59:59');
+      return d>=new Date(rangeStart+'T00:00:00') && d<=new Date(rangeEnd+'T23:59:59');
     }
     const start = rangeStart; const end = rangeEnd;
-    const normalizedMonth = monthAliases[r.bulan.toLowerCase()] || r.bulan;
-    const ym = `${r.tahun}-${String(months.indexOf(normalizedMonth) + 1 ).padStart(2,'0')}`;
-        return ym>=start && ym<=end;
-}),[rows,mode,year,month,rangeStart,rangeEnd]);
+    const ym = `${r.tahun}-${String(months.indexOf(r.bulan)+1).padStart(2,'0')}`;
+    return ym>=start && ym<=end;
+  }),[rows,mode,year,month,rangeStart,rangeEnd]);
 
   useEffect(()=>{ setPage(1); },[mode,year,month,rangeStart,rangeEnd,kind]);
 
@@ -153,15 +138,70 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
     return reversed.slice(start, start + pageSize);
   },[filtered,page,pageSize]);
 
-  const summary = useMemo(()=>{
-    let opening=0,income=0,expense=0;
-    filtered.forEach(r=>{
-      if(r.tipe==='SALDO AWAL') opening+=r.jumlah;
-      else if(r.tipe==='PEMASUKAN') income+=r.jumlah;
-      else if(r.tipe==='PENGELUARAN') expense+=r.jumlah;
+  // Saldo berjalan dihitung dari seluruh riwayat, bukan hanya baris yang sedang difilter.
+  // SALDO AWAL hanya dipakai pada periode transaksi paling awal.
+  const monthlyBalances = useMemo(()=>{
+    const periodMap = new Map<string,{tahun:number;bulan:string;opening:number;income:number;expense:number}>();
+    rows.forEach(r=>{
+      if(!r.tahun || !r.bulan) return;
+      const monthIndex = months.findIndex(m=>m.toLowerCase()===r.bulan.toLowerCase());
+      if(monthIndex < 0) return;
+      const key = `${r.tahun}-${String(monthIndex+1).padStart(2,'0')}`;
+      if(!periodMap.has(key)) periodMap.set(key,{tahun:r.tahun,bulan:r.bulan,opening:0,income:0,expense:0});
+      const p = periodMap.get(key)!;
+      if(r.tipe==='SALDO AWAL') p.opening += r.jumlah;
+      else if(r.tipe==='PEMASUKAN') p.income += r.jumlah;
+      else if(r.tipe==='PENGELUARAN') p.expense += r.jumlah;
     });
-    return {opening,income,expense,balance:opening+income-expense};
-  },[filtered]);
+    const existingKeys = [...periodMap.keys()].sort();
+    if(existingKeys.length) {
+      const [startYear,startMonth] = existingKeys[0].split('-').map(Number);
+      const [endYear,endMonth] = existingKeys[existingKeys.length-1].split('-').map(Number);
+      let cursor = new Date(startYear,startMonth-1,1);
+      const end = new Date(endYear,endMonth-1,1);
+      while(cursor<=end) {
+        const key = `${cursor.getFullYear()}-${String(cursor.getMonth()+1).padStart(2,'0')}`;
+        if(!periodMap.has(key)) periodMap.set(key,{tahun:cursor.getFullYear(),bulan:months[cursor.getMonth()],opening:0,income:0,expense:0});
+        cursor = new Date(cursor.getFullYear(),cursor.getMonth()+1,1);
+      }
+    }
+    const periods = [...periodMap.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
+    let runningBalance = 0;
+    return periods.map(([key,p],index)=>{
+      const opening = index===0 ? p.opening : runningBalance;
+      const surplusDeficit = p.income-p.expense;
+      const closing = opening+surplusDeficit;
+      runningBalance=closing;
+      return {key,tahun:p.tahun,bulan:p.bulan,saldoBulanLalu:opening,totalPemasukan:p.income,totalPengeluaran:p.expense,surplusDefisit:surplusDeficit,saldoAkhir:closing};
+    });
+  },[rows]);
+
+  const summary = useMemo(()=>{
+    // Gunakan saldo berjalan yang sama untuk Kas RT dan Jimpitan.
+    // Untuk filter range tanggal Jimpitan, pembanding saldo tetap berdasarkan bulan.
+    const selectedPeriods = monthlyBalances.filter(p=>{
+      if(mode==='all') return true;
+      if(mode==='month') return p.tahun===year && p.bulan.toLowerCase()===month.toLowerCase();
+      if(!rangeStart || !rangeEnd) return false;
+      const startPeriod = rangeStart.slice(0,7);
+      const endPeriod = rangeEnd.slice(0,7);
+      return p.key>=startPeriod && p.key<=endPeriod;
+    });
+
+    if(!selectedPeriods.length) return {opening:0,income:0,expense:0,balance:0,surplusDeficit:0};
+
+    const first = selectedPeriods[0];
+    const last = selectedPeriods[selectedPeriods.length-1];
+    const income = selectedPeriods.reduce((sum,p)=>sum+p.totalPemasukan,0);
+    const expense = selectedPeriods.reduce((sum,p)=>sum+p.totalPengeluaran,0);
+    return {
+      opening:first.saldoBulanLalu,
+      income,
+      expense,
+      balance:last.saldoAkhir,
+      surplusDeficit:income-expense
+    };
+  },[kind,filtered,monthlyBalances,mode,year,month,rangeStart,rangeEnd]);
 
   function categoryData(type:string) {
     const m=new Map<string,number>();
@@ -173,6 +213,61 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
 
   const incomeCategories = useMemo(()=>categoryData('PEMASUKAN'),[filtered]);
   const expenseCategories = useMemo(()=>categoryData('PENGELUARAN'),[filtered]);
+
+  const reportPeriod = useMemo(()=>{
+    if(mode==='month') return `${month} ${year}`;
+    if(mode==='range' && rangeStart && rangeEnd){
+      const start = new Date(`${rangeStart}-01T00:00:00`);
+      const end = new Date(`${rangeEnd}-01T00:00:00`);
+      const fmt = (d:Date) => `${months[d.getMonth()]} ${d.getFullYear()}`;
+      return `${fmt(start)} – ${fmt(end)}`;
+    }
+    return 'Sepanjang Waktu';
+  },[mode,month,year,rangeStart,rangeEnd]);
+
+  const reportText = useMemo(()=>{
+    const status = summary.surplusDeficit > 0 ? 'SURPLUS' : summary.surplusDeficit < 0 ? 'DEFICIT' : 'BALANCED';
+    const periodSuffix = mode==='all' ? '' : ` ${reportPeriod}`;
+    const incomeLines = incomeCategories.length
+      ? incomeCategories.map(x=>`• ${x.name}: ${money(x.value)}`).join('\n')
+      : '• Tidak ada pemasukan';
+    const expenseLines = expenseCategories.length
+      ? expenseCategories.map(x=>`• ${x.name}: ${money(x.value)}`).join('\n')
+      : '• Tidak ada pengeluaran';
+    return [
+      '📊 LAPORAN KEUANGAN RT 05',
+      `Periode: ${reportPeriod}`,
+      '',
+      '💰 RINGKASAN KEUANGAN',
+      `Saldo Bulan Lalu: ${money(summary.opening)}`,
+      `Pemasukan${periodSuffix}: ${money(summary.income)}`,
+      `Pengeluaran${periodSuffix}: ${money(summary.expense)}`,
+      `${status}${periodSuffix}: ${money(Math.abs(summary.surplusDeficit))}`,
+      `Saldo Akhir: ${money(summary.balance)}`,
+      '',
+      '📈 RINCIAN PEMASUKAN',
+      incomeLines,
+      '',
+      '📉 RINCIAN PENGELUARAN',
+      expenseLines,
+      '',
+      'Terima kasih atas partisipasi seluruh warga dalam mendukung kegiatan lingkungan RT 05.'
+    ].join('\n');
+  },[summary,reportPeriod,mode,incomeCategories,expenseCategories]);
+
+  async function copyFinancialReport(){
+    try{
+      await navigator.clipboard.writeText(reportText);
+      setReportCopied(true);
+      window.setTimeout(()=>setReportCopied(false),2000);
+    }catch{
+      setError('Tidak dapat menyalin laporan. Pastikan browser mengizinkan akses clipboard.');
+    }
+  }
+
+  function shareFinancialReport(){
+    window.open(`https://wa.me/?text=${encodeURIComponent(reportText)}`,'_blank','noopener,noreferrer');
+  }
 
   const monthly = useMemo(()=>{
     const m=new Map<string,{name:string,income:number,expense:number,order:number}>();
@@ -188,7 +283,18 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
 
   const title=kind==='kas'?'Dashboard Kas RT':'Dashboard Jimpitan';
 
-  return <div className="dashboardContent">
+  return <div style={{minHeight:'100vh',background:'#f6f8fc',color:'#0f172a'}}>
+    <header className="topbar">
+      <div className="topbarInner">
+        <div className="brand">Dashboard RT</div>
+        <nav className="topNav">
+          <a href="/kas" className={kind==='kas'?'active':''}>Kas RT</a>
+          <a href="/jimpitan" className={kind==='jimpitan'?'active':''}>Jimpitan</a>
+        </nav>
+        <button onClick={load} style={{border:'1px solid #dbe2ea',background:'#fff',borderRadius:10,padding:'10px 14px',display:'flex',gap:8,alignItems:'center'}}><RefreshCw size={16}/> Refresh</button>
+      </div>
+    </header>
+
     <main>
       <div style={{background:'#fff',border:'1px solid #e5eaf0',borderRadius:14,padding:16,display:'flex',gap:12,flexWrap:'wrap',marginBottom:18}}>
         <select value={mode} onChange={e=>setMode(e.target.value as any)} style={selectStyle}><option value="month">Per Bulan</option><option value="all">Sepanjang Waktu</option><option value="range">Range Bulan</option></select>
@@ -212,11 +318,32 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
       {error && <div style={{background:'#fef2f2',border:'1px solid #fecaca',color:'#b91c1c',padding:14,borderRadius:12,marginBottom:18}}>{error}</div>}
 
       <div className="kpis">
-        <Kpi title="Saldo Awal" value={summary.opening} color={COLORS.balance} icon={<Wallet size={20}/>}/>
+        <Kpi title={mode==='all'?"Saldo Awal Historis":"Saldo Bulan Lalu"} value={summary.opening} color={COLORS.balance} icon={<Wallet size={20}/>}/>
         <Kpi title="Total Pemasukan" value={summary.income} color={COLORS.income} icon={<TrendingUp size={20}/>}/>
         <Kpi title="Total Pengeluaran" value={summary.expense} color={COLORS.expense} icon={<TrendingDown size={20}/>}/>
-        <Kpi title="Saldo Saat Ini" value={summary.balance} color={kind==='jimpitan'?COLORS.jimpitan:COLORS.balance} icon={kind==='jimpitan'?<Utensils size={20}/>:<Wallet size={20}/>}/>
+        <Kpi title={summary.surplusDeficit>0?"Surplus":summary.surplusDeficit<0?"Defisit":"Balanced"} value={Math.abs(summary.surplusDeficit)} color={summary.surplusDeficit>0?COLORS.income:summary.surplusDeficit<0?COLORS.expense:'#64748b'} icon={<Scale size={20}/>}/>
+        <Kpi title={mode==='range'?"Saldo Akhir Periode":mode==='all'?"Saldo Akhir Sepanjang Waktu":"Saldo Akhir Bulan"} value={summary.balance} color={COLORS.balance} icon={<Wallet size={20}/>}/>
       </div>
+
+      {kind==='kas' && isAdmin && <div style={{display:'flex',justifyContent:'flex-end',marginTop:16}}>
+        <button type="button" onClick={()=>setReportOpen(true)} disabled={loading || filtered.length===0} style={{display:'inline-flex',alignItems:'center',gap:8,border:0,borderRadius:9,padding:'11px 15px',background:'#2563eb',color:'#fff',fontWeight:700,cursor:'pointer',opacity:loading||filtered.length===0?.55:1}}>
+          <Share2 size={16}/> Bagikan Laporan
+        </button>
+      </div>}
+
+      {kind==='kas' && isAdmin && reportOpen && <div role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setReportOpen(false);}} style={{position:'fixed',inset:0,zIndex:100,background:'rgba(15,23,42,.55)',display:'grid',placeItems:'center',padding:16}}>
+        <section role="dialog" aria-modal="true" aria-labelledby="share-report-title" className="shareReportModal" style={{width:'min(680px,100%)',maxHeight:'min(90vh,850px)',display:'flex',flexDirection:'column',background:'#fff',borderRadius:16,boxShadow:'0 24px 70px rgba(15,23,42,.28)',overflow:'hidden'}}>
+          <header style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:12,padding:'18px 20px',borderBottom:'1px solid #e5eaf0'}}>
+            <div><h2 id="share-report-title" style={{fontSize:18,margin:'0 0 5px',color:'#0f172a'}}>Preview Laporan Keuangan</h2><div style={{fontSize:13,color:'#64748b'}}>Periode: {reportPeriod}</div></div>
+            <button type="button" aria-label="Tutup" onClick={()=>setReportOpen(false)} style={{border:0,background:'#f1f5f9',color:'#475569',borderRadius:8,width:34,height:34,display:'grid',placeItems:'center',cursor:'pointer'}}><X size={18}/></button>
+          </header>
+          <div style={{padding:16,overflowY:'auto'}}><pre style={{margin:0,padding:16,border:'1px solid #e5eaf0',borderRadius:10,background:'#f8fafc',whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontFamily:'inherit',fontSize:13,lineHeight:1.65,color:'#334155'}}>{reportText}</pre></div>
+          <footer className="shareReportActions" style={{display:'flex',justifyContent:'flex-end',gap:10,padding:'14px 20px',borderTop:'1px solid #e5eaf0'}}>
+            <button type="button" onClick={copyFinancialReport} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',gap:8,border:'1px solid #cbd5e1',borderRadius:9,padding:'10px 14px',background:'#fff',color:'#334155',fontWeight:700,cursor:'pointer'}}>{reportCopied?<Check size={16}/>:<Copy size={16}/>}{reportCopied?'Tersalin':'Salin Laporan'}</button>
+            <button type="button" onClick={shareFinancialReport} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',gap:8,border:0,borderRadius:9,padding:'10px 14px',background:'#16a34a',color:'#fff',fontWeight:700,cursor:'pointer'}}><MessageCircle size={16}/>Bagikan ke WhatsApp</button>
+          </footer>
+        </section>
+      </div>}
 
       {/* BARIS 1: DONUT + BULANAN */}
       <div className="rowCharts">
@@ -296,20 +423,14 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
     </main>
 
     <style jsx global>{`
-      .topbar{background:#fff;border-bottom:1px solid #e5e7eb;position:sticky;top:0;z-index:20}
-      .topbarInner{max-width:1500px;margin:0 auto;padding:18px 30px 14px;display:flex;flex-direction:column;align-items:stretch;gap:16px}
-      .topbarHeading{display:flex;align-items:center;justify-content:space-between;gap:16px}
-      .brand{font-size:24px;font-weight:800;white-space:nowrap;letter-spacing:-.4px}
-      .refreshButton{border:1px solid #dbe2ea;background:#fff;color:#334155;border-radius:10px;padding:9px 13px;display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:600}
-      .navRow{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid #eef2f7;padding-top:12px}
-      .topNav{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
-      .topNav a{text-decoration:none!important;color:#475569;padding:10px 17px;border:1px solid #dbe3ee;background:#fff;border-radius:10px;font-weight:600;transition:all .15s ease}
-      .topNav a:hover{background:#f8fafc;border-color:#94a3b8;color:#1e293b}
-      .topNav a.active{color:#fff;background:#2563eb;border-color:#2563eb;box-shadow:0 2px 5px rgba(37,99,235,.2)}
-      .loginButton{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none!important;background:#0f172a;color:#fff!important;border:1px solid #0f172a;border-radius:10px;padding:10px 18px;font-weight:700;white-space:nowrap;transition:background .15s ease}
-      .loginButton:hover{background:#1e293b}
+      .topbar{height:76px;background:#fff;border-bottom:1px solid #e5e7eb;position:sticky;top:0;z-index:20}
+      .topbarInner{height:100%;max-width:1500px;margin:0 auto;padding:0 30px;display:flex;align-items:center;gap:30px}
+      .brand{font-size:22px;font-weight:800;white-space:nowrap}
+      .topNav{display:flex;align-items:center;gap:6px;flex:1}
+      .topNav a{text-decoration:none;color:#475569;padding:10px 16px;border-radius:9px;font-weight:500}
+      .topNav a.active{color:#2563eb;background:#eff6ff;font-weight:700}
       main{max-width:1500px;margin:0 auto;padding:24px 30px}
-      .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+      .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:16px}
       .rowCharts{display:grid;grid-template-columns:0.9fr 1.6fr;gap:18px;margin-top:18px;align-items:stretch}
       .categoryCharts{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
       .card{background:#fff;border:1px solid #e5eaf0;border-radius:14px;padding:18px;box-shadow:0 2px 8px rgba(15,23,42,.03);min-width:0}
@@ -318,6 +439,8 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
       .donutChart{height:330px}
       .monthlyChart{height:330px}
       .wide{margin-top:18px}
+      .reportCard{margin-top:18px}
+      @media(max-width:520px){.shareReportActions{flex-direction:column-reverse}.shareReportActions button{width:100%}}
       .widechart{height:350px}
       .pagination{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:16px;padding-top:14px;border-top:1px solid #eef2f7;flex-wrap:wrap}
       .pageInfo{font-size:13px;color:#64748b}
@@ -330,9 +453,9 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
       .pageBtn.number.active{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:700}
       .pageNumbers{display:flex;align-items:center;gap:4px}
       .dots{color:#94a3b8;padding:0 2px}
-      @media(max-width:1200px){.kpis{grid-template-columns:repeat(2,1fr)}.rowCharts{grid-template-columns:1fr}.categoryCharts{grid-template-columns:1fr 1fr}}
+      @media(max-width:1200px){.kpis{grid-template-columns:repeat(3,1fr)}.rowCharts{grid-template-columns:1fr}.categoryCharts{grid-template-columns:1fr 1fr}}
       @media(max-width:800px){.topbarInner{padding:0 18px;gap:15px}.brand{font-size:20px}main{padding:18px}.categoryCharts{grid-template-columns:1fr}}
-      @media(max-width:600px){.pagination{align-items:flex-start}.pageControls{width:100%}.pageInfo{width:100%}.topbarInner{padding:14px 16px 12px;gap:12px}.topbarHeading{align-items:center}.brand{font-size:19px}.navRow{align-items:stretch;gap:8px}.topNav{gap:7px}.topNav a{padding:9px 11px;font-size:13px}.loginButton{padding:9px 13px;font-size:13px}.refreshButton{padding:8px 10px;font-size:13px}.kpis{grid-template-columns:1fr}.rowCharts,.categoryCharts{grid-template-columns:1fr}.chart,.donutChart,.monthlyChart{height:300px}}
+      @media(max-width:600px){.pagination{align-items:flex-start}.pageControls{width:100%}.pageInfo{width:100%}.topbarInner{flex-wrap:wrap;height:auto;min-height:76px;padding:12px 16px}.topbar{height:auto}.topNav{order:3;flex-basis:100%}.kpis{grid-template-columns:1fr}.rowCharts,.categoryCharts{grid-template-columns:1fr}.chart,.donutChart,.monthlyChart{height:300px}}
     `}</style>
   </div>;
 }
@@ -343,7 +466,7 @@ function CategoryCard({title,data,color,loading}:{title:string,data:{name:string
   </div></section>
 }
 
-function Kpi({title,value,color,icon}:{title:string,value:number,color:string,icon:any}){return <div style={{background:'#fff',border:'1px solid #e5eaf0',borderRadius:14,padding:18,position:'relative',overflow:'hidden'}}><div style={{position:'absolute',left:0,top:0,bottom:0,width:4,background:color}}/><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><span style={{color:'#64748b'}}>{title}</span><span style={{width:38,height:38,borderRadius:10,display:'grid',placeItems:'center',background:color+'18',color}}>{icon}</span></div><div style={{fontSize:25,fontWeight:800,marginTop:12}}>{money(value)}</div></div>}
+function Kpi({title,value,color,icon}:{title:string,value:number,color:string,icon:any}){return <div style={{background:'#fff',border:'1px solid #e5eaf0',borderRadius:14,padding:18,position:'relative',overflow:'hidden'}}><div style={{position:'absolute',left:0,top:0,bottom:0,width:4,background:color}}/><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><span style={{color:'#64748b'}}>{title}</span><span style={{width:38,height:38,borderRadius:10,display:'grid',placeItems:'center',background:color+'18',color}}>{icon}</span></div><div style={{fontSize:25,fontWeight:800,marginTop:12,color}}>{money(value)}</div></div>}
 function Empty({text}:{text:string}){return <div style={{height:'100%',display:'grid',placeItems:'center',color:'#94a3b8'}}>{text}</div>}
 const selectStyle:any={height:42,border:'1px solid #dbe2ea',borderRadius:9,padding:'0 12px',background:'#fff'};
 const th:any={textAlign:'left',padding:'12px 10px',background:'#f8fafc',borderBottom:'1px solid #e5e7eb',color:'#475569'};
