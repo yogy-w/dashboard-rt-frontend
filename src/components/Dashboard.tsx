@@ -59,6 +59,23 @@ function normalize(payload:any):Row[] {
     const d = excelDate(rawDate);
     let year = Number(r.tahun ?? r.year ?? r.Tahun);
     let month = String(r.bulan ?? r.month ?? r.Bulan ?? '');
+
+    const monthMap: Record<string, string> = {
+      january: 'Januari',
+      february: 'Februari',
+      march: 'Maret',
+      april: 'April',
+      may: 'Mei',
+      june: 'Juni',
+      july: 'Juli',
+      august: 'Agustus',
+      september: 'September',
+      october: 'Oktober',
+      november: 'November',
+      december: 'Desember',
+    };
+
+    month = monthMap[month.toLowerCase()] || month;
     if (!year && d) year = d.getFullYear();
     if (!month && d) month = months[d.getMonth()];
     return {
