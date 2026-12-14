@@ -312,7 +312,7 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
       </div>
     </header>
 
-    <main>
+    <main className="dashboardMain">
       <div style={{background:'#fff',border:'1px solid #e5eaf0',borderRadius:14,padding:16,display:'flex',gap:12,flexWrap:'wrap',marginBottom:18}}>
         <select value={mode} onChange={e=>setMode(e.target.value as any)} style={selectStyle}><option value="month">Per Bulan</option><option value="all">Sepanjang Waktu</option><option value="range">Range Bulan</option></select>
         {mode==='month' && <>
@@ -446,7 +446,7 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
       .topNav{display:flex;align-items:center;gap:6px;flex:1}
       .topNav a{text-decoration:none;color:#475569;padding:10px 16px;border-radius:9px;font-weight:500}
       .topNav a.active{color:#2563eb;background:#eff6ff;font-weight:700}
-      main{max-width:1500px;margin:0 auto;padding:24px 30px}
+      .dashboardMain{width:100%;max-width:none;margin:0;padding:20px 22px}
       .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:16px}
       .rowCharts{display:grid;grid-template-columns:0.9fr 1.6fr;gap:18px;margin-top:18px;align-items:stretch}
       .categoryCharts{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
@@ -471,7 +471,7 @@ export default function Dashboard({ kind='kas' }:{kind?:'kas'|'jimpitan'}) {
       .pageNumbers{display:flex;align-items:center;gap:4px}
       .dots{color:#94a3b8;padding:0 2px}
       @media(max-width:1200px){.kpis{grid-template-columns:repeat(3,1fr)}.rowCharts{grid-template-columns:1fr}.categoryCharts{grid-template-columns:1fr 1fr}}
-      @media(max-width:800px){.topbarInner{padding:0 18px;gap:15px}.brand{font-size:20px}main{padding:18px}.categoryCharts{grid-template-columns:1fr}}
+      @media(max-width:800px){.topbarInner{padding:0 18px;gap:15px}.brand{font-size:20px}.dashboardMain{padding:16px}.categoryCharts{grid-template-columns:1fr}}
       @media(max-width:600px){.pagination{align-items:flex-start}.pageControls{width:100%}.pageInfo{width:100%}.topbarInner{flex-wrap:wrap;height:auto;min-height:76px;padding:12px 16px}.topbar{height:auto}.topNav{order:3;flex-basis:100%}.kpis{grid-template-columns:1fr}.rowCharts,.categoryCharts{grid-template-columns:1fr}.chart,.donutChart,.monthlyChart{height:300px}}
     `}</style>
   </div>;

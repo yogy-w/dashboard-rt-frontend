@@ -119,6 +119,31 @@ export async function getWargaAktifPenerima() {
   }>;
 }
 
+export type WargaStatusRow = {
+  nik: string;
+  nama: string;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  keterangan: string;
+  statusWarga: string;
+  iuranAktif: boolean;
+  santunanAktif: boolean;
+  dansosAktif: boolean;
+  aktif: boolean;
+};
+
+export async function getWargaStatus() {
+  return rtFetch('?action=warga_status') as Promise<{ success: boolean; rows: WargaStatusRow[] }>;
+}
+
+export async function simpanWargaStatus(payload: Omit<WargaStatusRow, 'aktif'>) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'simpan_warga_status', ...payload }) });
+}
+
+export async function nonaktifkanWarga(nik: string, tanggalSelesai: string) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'nonaktifkan_warga', nik, tanggalSelesai }) });
+}
+
 export async function getMaster() {
   return rtFetch('?action=master');
 }
@@ -195,6 +220,7 @@ export type KategoriPengeluaran = {
   id: string;
   nama: string;
   status: boolean;
+  canDelete: boolean;
 };
 
 export type PengeluaranRow = {
@@ -222,6 +248,14 @@ export async function tambahKategoriPengeluaran(nama: string) {
   });
 }
 
+export async function updateKategoriPengeluaranNama(id: string, nama: string) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'update_kategori_pengeluaran_nama', id, nama }) });
+}
+
+export async function deleteKategoriPengeluaran(id: string) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete_kategori_pengeluaran', id }) });
+}
+
 export async function getPengeluaran() {
   return rtFetch('?action=pengeluaran') as Promise<{
     success: boolean;
@@ -246,7 +280,7 @@ export async function updatePengeluaran(payload: { id: string; tanggal: string; 
   return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'update_pengeluaran', ...payload }) });
 }
 
-export type MasterDonasiRow = { id: string; nama: string };
+export type MasterDonasiRow = { id: string; nama: string; canDelete: boolean };
 
 export async function getMasterDonasi() {
   return rtFetch('?action=master_donasi') as Promise<{ success: boolean; rows: MasterDonasiRow[] }>;
@@ -254,6 +288,14 @@ export async function getMasterDonasi() {
 
 export async function tambahMasterDonasi(nama: string) {
   return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tambah_master_donasi', nama }) }) as Promise<{ success: boolean; message?: string; row?: MasterDonasiRow }>;
+}
+
+export async function updateMasterDonasiNama(id: string, nama: string) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'update_master_donasi_nama', id, nama }) });
+}
+
+export async function deleteMasterDonasi(id: string) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete_master_donasi', id }) });
 }
 
 
@@ -272,6 +314,8 @@ export type MasterPemasukanRow = {
   nominal: number;
   status: boolean;
   keterangan: string;
+  canDelete: boolean;
+  canEditNominal: boolean;
 };
 
 export async function tambahMasterPemasukan(payload: {
@@ -289,6 +333,36 @@ export async function tambahMasterPemasukan(payload: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'tambah_master', ...payload }),
   }) as Promise<{ success: boolean; message?: string; row?: MasterPemasukanRow }>;
+}
+
+export async function getMasterKodeRef(tipe: string) {
+  return rtFetch(`?action=master_kode_ref&tipe=${encodeURIComponent(tipe)}`) as Promise<{ success: boolean; rows: string[] }>;
+}
+
+export async function tambahMasterKodeRef(tipe: string, kodeRef: string) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tambah_kode_ref', tipe, kodeRef }) });
+}
+
+export async function updateMasterPemasukanNama(id: string, namaItem: string) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'update_master_nama', id, namaItem }) });
+}
+
+export async function updateMasterPemasukanDetail(payload: {
+  id: string;
+  namaItem: string;
+  nikPenerima?: string;
+  namaPenerima?: string;
+  kodeRef?: string;
+}) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'update_master_detail', ...payload }) });
+}
+
+export async function updateMasterPemasukanNominal(id: string, nominal: number) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'update_master_nominal', id, nominal }) });
+}
+
+export async function deleteMasterPemasukan(id: string) {
+  return rtFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete_master', id }) });
 }
 
 // Checklist Iuran: data dihitung server-side dari APP_WARGA_STATUS dan APP_PEMASUKAN.
